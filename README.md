@@ -17,8 +17,10 @@ Architecture diagrams: [doc/architecture.md](doc/architecture.md)
 
 | Concern | Tool |
 |---|---|
-| **AWS deploy** (Gateway, Runtime, Lambda) | `./bin/up` → [`infra/`](infra/) CDK |
-| **Local agent loop** (hot reload / inspector) | `./bin/dev` → AgentCore CLI + [`agentcore/agentcore.json`](agentcore/agentcore.json) |
+| **AWS deploy + CI/CD** | `./bin/up` → `AgtcorePipelineStack` (SelfMutate + Deploy `AgtcoreStack`) |
+| **App only** (no pipeline) | `./bin/up --app-only` |
+| **Tear-down** | `./bin/down` (pipeline stack, then app stack) |
+| **Local agent loop** | `./bin/dev` → AgentCore CLI + [`agentcore/agentcore.json`](agentcore/agentcore.json) |
 
 Do **not** run `agentcore deploy` for Gateway/Runtime while `infra/` owns them — that creates a second stack and conflicts.
 
@@ -26,34 +28,35 @@ Do **not** run `agentcore deploy` for Gateway/Runtime while `infra/` owns them �
 
 ```
 agtcore/
-├── bin/up|down|dev|mcp-local|mcp-gateway
-├── infra/                        # CDK deploy (AWS source of truth)
-├── agentcore/agentcore.json      # CLI config for local agentcore dev
-├── agent/                        # Runtime container (shared by CDK + CLI)
-├── src/agents/                   # Strands tutorial (Lesson 1 — local only)
-├── lambda/tools/handler.py
-├── mcp/{server,host}/
-└── doc/architecture.md
+├── bin/up|down|pipeline|dev|mcp-*
+├── infra/                 # CDK app + discovery + Pipelines
+├── agent/                 # PoC Runtime (echo|gateway|llm)
+├── src/agents/<name>/     # one AgentCore Runtime each (Dockerfile + agent.py)
+└── ...
 ```
 
-## Strands tutorial (local)
+## Agents → Runtimes (top-level folder = one Runtime)
 
-Each sample under `src/agents/` has its own `requirements.txt` (no shared deps):
+**Top-level** `src/agents/<name>/` with **Dockerfile + agent.py** → one AgentCore Runtime.
+**Nested** packages (e.g. `orchestrator/sub_agents/`) run **in-process** inside that
+Runtime’s image — they are not separate Runtimes.
+
+Example: `orchestrator` Runtime embeds `sub_agents/researcher` + `summarizer`.
 
 ```bash
-cd ~/agtcore
-export AWS_PROFILE=rnduser AWS_REGION=eu-west-1
+# local
+cd src/agents/orchestrator && DEMO=1 python agent.py
 
-cd src/agents/01_simple_agent
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt && python agent.py
+# deploy pipeline + app (CodeStar Connection AVAILABLE in eu-west-1)
+./bin/up --list-connections
+./bin/up --skip-bootstrap
+git push jd main    # SelfMutate + Deploy → Runtimes from discovered folders
 
-# then ../02_agent_with_tools and ../03_agent_with_defaults the same way
+# emergency: app stack only
+./bin/up --app-only --skip-bootstrap
 ```
 
-Details: [src/README.md](src/README.md) · lesson:
-[How agents really work](https://strandsagents.com/docs/learning/how-agents-really-work/)
-
+Details: [src/README.md](src/README.md)
 ## Prerequisites (EC2)
 
 - Docker, AWS CLI, Node/`npx` (for CDK CLI)
@@ -90,15 +93,15 @@ curl -s localhost:8080/ping
 
 ```bash
 cd ~/agtcore
-./bin/up
-```
-
-```bash
-./bin/up --skip-bootstrap
+./bin/up --list-connections          # need CodeStar Connection AVAILABLE
+./bin/up --skip-bootstrap            # AgtcorePipelineStack → SelfMutate + Deploy AgtcoreStack
+./bin/up --app-only --skip-bootstrap # emergency: AgtcoreStack only
 ./bin/up -c agentMode=gateway
 ./bin/up -c agentMode=llm -c bedrockModelId=eu.amazon.nova-micro-v1:0
 ./bin/down
 ```
+
+(`./bin/pipeline` is a deprecated alias of `./bin/up`.)
 
 Uses AWS profile **`rnduser`**. Runtime image is **linux/amd64** (platform V2 / X86_64) so Docker builds natively on amd64 EC2 — no QEMU.
 

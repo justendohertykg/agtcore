@@ -1,0 +1,12 @@
+# Declared AgentCore features — pipeline Synth calculates, Deploy creates.
+memory:
+  enabled: true
+  expiration_days: 90
+  strategies: [semantic, user_preference, summarization]
+code_interpreter:
+  enabled: true
+  network: public
+browser:
+  enabled: true
+  network: public
+gateway: true

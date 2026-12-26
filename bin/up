@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Stand up agtcore (run on EC2):
-#   ./bin/up
+# Stand up agtcore on EC2 — default: self-mutating pipeline + app stack.
+#
 #   ./bin/up --skip-bootstrap
-#   ./bin/up -c agentMode=llm -c bedrockModelId=eu.amazon.nova-micro-v1:0
-#   ./bin/up -c enableGatewayTraces=true   # prompts for Transaction Search, then deploys TRACES
+#   ./bin/up --app-only --skip-bootstrap          # AgtcoreStack only (no CI/CD)
+#   ./bin/up --list-connections
+#   ./bin/up --arn ARN --skip-bootstrap
+#   ./bin/up -c enableGatewayTraces=true
 
 set -euo pipefail
 
@@ -12,25 +14,34 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 
 SKIP_BOOTSTRAP=0
+APP_ONLY=0
+LIST_CONNECTIONS=0
+CONNECTION_ARN="${GITHUB_CONNECTION_ARN:-}"
 CDK_ARGS=()
 
 usage() {
   cat <<'EOF'
 Usage: ./bin/up [options] [-- cdk-deploy-args...]
 
-Deploy AgentCore Gateway + Python Runtime (echo|gateway|llm).
+Default: deploy AgtcorePipelineStack (CDK Pipelines SelfMutate + Deploy).
+The pipeline Deploy stage creates/updates AgtcoreStack (Gateway + Runtimes).
+
 Uses AWS profile rnduser by default.
 
 Options:
-  --skip-bootstrap   Skip cdk bootstrap
-  -h, --help         Show help
+  --skip-bootstrap      Skip cdk bootstrap
+  --app-only            Deploy AgtcoreStack only (no pipeline; no CodeStar needed)
+  --list-connections    List AVAILABLE GitHub CodeStar connections and exit
+  --arn ARN             CodeStar connection ARN (or set GITHUB_CONNECTION_ARN)
+  -h, --help            Show help
 
 Context examples:
   -c agentMode=echo|gateway|llm
   -c bedrockModelId=eu.amazon.nova-micro-v1:0
   -c enableGatewayTraces=true
-      Prompts you to enable CloudWatch Transaction Search in the console,
-      waits until it is ACTIVE, then deploys Gateway/Runtime TRACES.
+      Prompts for CloudWatch Transaction Search, then enables TRACES.
+
+One-time (default path): CodeStar Connection to GitHub in eu-west-1 → AVAILABLE.
 EOF
 }
 
@@ -38,6 +49,13 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --skip-bootstrap) SKIP_BOOTSTRAP=1; shift ;;
+    --app-only) APP_ONLY=1; shift ;;
+    --list-connections|--list) LIST_CONNECTIONS=1; shift ;;
+    --arn)
+      [[ $# -ge 2 ]] || die "--arn requires a value"
+      CONNECTION_ARN="$2"
+      shift 2
+      ;;
     --) shift; CDK_ARGS+=("$@"); break ;;
     *) CDK_ARGS+=("$1"); shift ;;
   esac
@@ -45,6 +63,13 @@ done
 
 check_prereqs
 ensure_venv
+
+if [[ "$LIST_CONNECTIONS" -eq 1 ]]; then
+  log "AVAILABLE GitHub CodeStar connections ($AWS_REGION)"
+  list_connections
+  log "console: $(console_connections_url)"
+  exit 0
+fi
 
 if wants_gateway_traces "${CDK_ARGS[@]}"; then
   ensure_transaction_search
@@ -57,16 +82,44 @@ else
   log "skipping CDK bootstrap"
 fi
 
-log "deploying AgtcoreStack"
-cdk deploy --require-approval never "${CDK_ARGS[@]}"
+if [[ "$APP_ONLY" -eq 1 ]]; then
+  log "deploying AgtcoreStack only (--app-only)"
+  # No githubConnectionArn → app.py synthesizes AgtcoreStack.
+  unset GITHUB_CONNECTION_ARN || true
+  cdk deploy AgtcoreStack --require-approval never "${CDK_ARGS[@]}"
+  print_outputs AgtcoreStack
+  cat <<EOF
 
+Done (profile=$AWS_PROFILE region=$AWS_REGION) — app stack only.
+
+  ./bin/mcp-gateway --tool echo --message 'via gateway'
+  # Full CI/CD: ./bin/up --skip-bootstrap
+EOF
+  exit 0
+fi
+
+CONNECTION_ARN="$(resolve_connection_arn "$CONNECTION_ARN")"
+log "using connection: $CONNECTION_ARN"
+export GITHUB_CONNECTION_ARN="$CONNECTION_ARN"
+
+log "deploying AgtcorePipelineStack (self-mutation + Deploy → AgtcoreStack)"
+cdk deploy AgtcorePipelineStack \
+  --require-approval never \
+  -c "githubConnectionArn=$CONNECTION_ARN" \
+  "${CDK_ARGS[@]}"
+
+print_outputs AgtcorePipelineStack
 print_outputs AgtcoreStack
 
 cat <<EOF
 
 Done (profile=$AWS_PROFILE region=$AWS_REGION).
 
-  ./bin/mcp-gateway --tool echo --message 'via gateway'
-  # Runtime modes: echo (default), gateway, llm — set with -c agentMode=...
-  # Traces: ./bin/up -c enableGatewayTraces=true  (waits for Transaction Search)
+  # Pipeline SelfMutate + Deploy owns AgtcoreStack (one Runtime per discovered agent).
+  # App outputs appear after the first pipeline execution finishes.
+
+  git push jd main
+
+  # Emergency app-only deploy (no pipeline):
+  ./bin/up --app-only --skip-bootstrap
 EOF

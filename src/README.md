@@ -1,66 +1,71 @@
-# Strands tutorial (Lesson 1)
+# Strands agents (`src/agents/`)
 
-Step-by-step Python samples from
-[How agents really work](https://strandsagents.com/docs/learning/how-agents-really-work/).
+## Runtime mapping (file structure)
 
-Upstream course code:
-[samples/01-agent-loop](https://github.com/aws-samples/sample-building-with-strands-course/tree/main/samples/01-agent-loop)
+| Path | Meaning |
+|------|---------|
+| `src/agents/<name>/` with `Dockerfile` + `agent.py` | **One AgentCore Runtime** |
+| Nested dirs inside that folder (e.g. `sub_agents/`) | **In-process** code inside that Runtime’s image — not separate Runtimes |
 
-This folder is **local learning only**. Deployed AgentCore Runtime still lives in
-`agent/` and is owned by `./bin/up` (CDK).
+CDK discovers **only top-level** folders. Nested specialists ship in the parent Docker image.
 
-Each agent under `agents/` has its **own** `requirements.txt` and should use its
-**own** `.venv` — deps are not shared.
-
-## Agents
-
-| Step | Folder | What you learn |
-|------|--------|----------------|
-| **1** | [`agents/01_simple_agent/`](agents/01_simple_agent/) | Agent = model + harness; a loop with no tools |
-| **2** | [`agents/02_agent_with_tools/`](agents/02_agent_with_tools/) | `@tool`, system prompt, web_fetch, `agent.messages` |
-| **3** | [`agents/03_agent_with_defaults/`](agents/03_agent_with_defaults/) | `web_fetch` + `save_report` + `context_manager="auto"` |
-
-## Run (per agent)
-
-```bash
-cd ~/agtcore
-export AWS_PROFILE=rnduser AWS_REGION=eu-west-1
-# optional
-export BEDROCK_MODEL_ID=eu.amazon.nova-micro-v1:0
-
-cd src/agents/01_simple_agent
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python agent.py
-
-cd ../02_agent_with_tools
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python agent.py   # writes report.md in this folder
-
-cd ../03_agent_with_defaults
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python agent.py   # writes report_defaults.md in this folder
+```
+src/agents/orchestrator/           ← 1 Runtime (discovered)
+  Dockerfile                       ← COPY agent.py + sub_agents/
+  agent.py                         ← BedrockAgentCoreApp entrypoint
+  sub_agents/
+    researcher.py                  ← in-process sub-agent
+    summarizer.py                  ← in-process sub-agent
 ```
 
-Enable the Bedrock model in `eu-west-1` if needed.
+Scratch dirs without `Dockerfile`+`agent.py` (e.g. `strands_hands_on`) are ignored.
 
-**Gotchas (Nova Micro):** commercial sites often 403 on `web_fetch` — samples prefer
-Wikipedia. The course’s `file_editor` often thrashing on small models; steps 2–3 use
-a simple `save_report` tool instead.
+Optional top-level `agent.yaml` with `sub_agents:` is only for **cross-Runtime**
+ARN wiring (sibling top-level folders). In-process sub-agents do not need it.
 
-## Mental model (from the lesson)
+## Built-in examples
 
-1. Model gets context (system prompt + user input + tools + history)
-2. Model reasons → maybe calls a tool
-3. Tool result goes back into context
-4. Loop until the task is done
+| Folder | Runtimes | Notes |
+|--------|----------|--------|
+| `01_simple_agent` | 1 | Lesson 1 — no tools |
+| `02_agent_with_tools` | 1 | Lesson 1 — tools + report |
+| `03_agent_with_defaults` | 1 | Lesson 1 — auto context |
+| `orchestrator` | 1 | Contains `sub_agents/researcher` + `summarizer` in-process |
 
-**Prompt** = instructions · **Context** = what enters the window · **Harness** = the loop (Strands)
+## Local demo
 
-## Next
+```bash
+cd ~/agtcore/src/agents/orchestrator
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+export AWS_PROFILE=rnduser AWS_REGION=eu-west-1
+DEMO=1 python agent.py
+```
 
-Wire the same `Agent` + tools into Runtime `llm` mode under `agent/app.py`
-(already uses Strands + optional Gateway MCP). Further lessons:
-[building-with-strands-course](https://github.com/aws-samples/sample-building-with-strands-course).
+## Deploy (EC2)
+
+```bash
+# default: self-mutating pipeline → AgtcoreStack
+./bin/up --list-connections
+./bin/up --skip-bootstrap
+git push jd main
+
+# app stack only (no CI/CD)
+./bin/up --app-only --skip-bootstrap
+```
+
+Invoke the single orchestrator Runtime (stack output `OrchestratorRuntimeArn`):
+
+```bash
+aws bedrock-agentcore invoke-agent-runtime \
+  --agent-runtime-arn "$ORCHESTRATOR_RUNTIME_ARN" \
+  --qualifier DEFAULT \
+  --payload '{"prompt":"What is AgentCore Runtime? Give a short takeaway."}' \
+  --region eu-west-1 out.json
+```
+
+## Tear-down
+
+```bash
+./bin/down --yes
+```

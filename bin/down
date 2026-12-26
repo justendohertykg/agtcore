@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Destroy AgtcorePipelineStack (if any) then AgtcoreStack.
+# Run on EC2: ./bin/down [--yes]
+
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,11 +19,19 @@ done
 
 check_prereqs
 if [[ "$YES" -ne 1 ]]; then
-  printf 'Destroy AgtcoreStack? [y/N] '
+  printf 'Destroy AgtcorePipelineStack (if present) and AgtcoreStack? [y/N] '
   read -r answer
   [[ "$answer" == "y" || "$answer" == "Y" ]] || die "aborted"
 fi
 
-log "destroying AgtcoreStack"
-cdk destroy --force
-log "stack destroyed"
+log "deleting AgtcorePipelineStack (ignore if missing)"
+aws cloudformation delete-stack --stack-name AgtcorePipelineStack 2>/dev/null || true
+aws cloudformation wait stack-delete-complete --stack-name AgtcorePipelineStack 2>/dev/null || true
+
+log "destroying AgtcoreStack via CDK"
+# No githubConnectionArn → app.py synthesizes AgtcoreStack only.
+cdk destroy AgtcoreStack --force || \
+  aws cloudformation delete-stack --stack-name AgtcoreStack
+
+aws cloudformation wait stack-delete-complete --stack-name AgtcoreStack 2>/dev/null || true
+log "stacks destroyed (CodeStar Connection left intact)"

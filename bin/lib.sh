@@ -218,3 +218,66 @@ EOF
 
   log "Transaction Search ready — continuing deploy"
 }
+
+# --- CodeStar Connections (GitHub → CodePipeline) ---
+
+console_connections_url() {
+  printf 'https://%s.console.aws.amazon.com/codesuite/settings/connections?region=%s\n' \
+    "$AWS_REGION" "$AWS_REGION"
+}
+
+list_connections() {
+  aws codestar-connections list-connections \
+    --provider-type GitHub \
+    --query 'Connections[?ConnectionStatus==`AVAILABLE`].[ConnectionName,ConnectionArn]' \
+    --output table
+}
+
+available_connection_arns() {
+  aws codestar-connections list-connections \
+    --provider-type GitHub \
+    --query 'Connections[?ConnectionStatus==`AVAILABLE`].ConnectionArn' \
+    --output text 2>/dev/null || true
+}
+
+# Resolve CodeStar connection ARN.
+# Prefers $1 if non-empty, else GITHUB_CONNECTION_ARN, else unique AVAILABLE, else prompt.
+resolve_connection_arn() {
+  local preferred="${1:-${GITHUB_CONNECTION_ARN:-}}"
+  if [[ -n "$preferred" ]]; then
+    printf '%s\n' "$preferred"
+    return 0
+  fi
+
+  local arns
+  arns="$(available_connection_arns | tr '\t' '\n' | sed '/^$/d')"
+  if [[ -z "$arns" ]]; then
+    cat >&2 <<EOF
+error: no AVAILABLE GitHub CodeStar connections in $AWS_REGION.
+
+Create one in the console, authorize the GitHub App for justendohertykg/agtcore,
+wait until status is AVAILABLE, then re-run:
+
+  $(console_connections_url)
+
+  ./bin/up --list-connections
+  ./bin/up --skip-bootstrap
+EOF
+    return 1
+  fi
+
+  local count
+  count="$(printf '%s\n' "$arns" | wc -l | tr -d ' ')"
+  if [[ "$count" -eq 1 ]]; then
+    printf '%s\n' "$arns"
+    return 0
+  fi
+
+  log "multiple AVAILABLE connections — pick one:"
+  list_connections >&2
+  local choice
+  printf 'Paste connection ARN: ' >&2
+  read -r choice
+  [[ -n "$choice" ]] || die "no ARN entered"
+  printf '%s\n' "$choice"
+}

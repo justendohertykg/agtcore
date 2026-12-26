@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Deprecated alias — pipeline creation lives in ./bin/up.
+#   ./bin/up --skip-bootstrap
+#   ./bin/up --list-connections
+exec "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/up" "$@"

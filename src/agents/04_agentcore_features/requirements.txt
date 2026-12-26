@@ -1,0 +1,8 @@
+# AgentCore features demo — Memory, Code Interpreter, Browser, Gateway
+bedrock-agentcore>=0.1.0
+strands-agents>=1.59.0
+strands-agents-tools>=0.2.5
+boto3>=1.35.0
+mcp>=1.9.0
+playwright>=1.40.0
+nest-asyncio>=1.5.0

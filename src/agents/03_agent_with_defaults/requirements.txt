@@ -1,4 +1,4 @@
-# Step 3 — defaults (web_fetch + auto context)
-# Docs: https://strandsagents.com/docs/learning/how-agents-really-work/
+# Step 3 — defaults agent (web_fetch + auto context + AgentCore Runtime)
+bedrock-agentcore>=0.1.0
 strands-agents[web-fetch]>=1.59.0
 boto3>=1.35.0

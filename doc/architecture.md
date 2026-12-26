@@ -96,7 +96,7 @@ sequenceDiagram
 | `lambda/tools/handler.py` | Gateway tool backend |
 | `mcp/server/server.py` | Local MCP server |
 | `mcp/host/host.py` | Local / Gateway MCP client |
-| `bin/up` | One-command deploy on EC2 |
+| `bin/up` | One-command deploy on EC2 (pipeline + app; `--app-only` for stack only) |
 
 ## Example payloads (Runtime)
 
