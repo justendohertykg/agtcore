@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Stand up agtcore (run on EC2):
+#   ./bin/up
+#   ./bin/up --skip-bootstrap
+#   ./bin/up -c agentMode=llm -c bedrockModelId=eu.amazon.nova-micro-v1:0
+#   ./bin/up -c enableGatewayTraces=true   # prompts for Transaction Search, then deploys TRACES
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib.sh
+source "$SCRIPT_DIR/lib.sh"
+
+SKIP_BOOTSTRAP=0
+CDK_ARGS=()
+
+usage() {
+  cat <<'EOF'
+Usage: ./bin/up [options] [-- cdk-deploy-args...]
+
+Deploy AgentCore Gateway + Python Runtime (echo|gateway|llm).
+Uses AWS profile rnduser by default.
+
+Options:
+  --skip-bootstrap   Skip cdk bootstrap
+  -h, --help         Show help
+
+Context examples:
+  -c agentMode=echo|gateway|llm
+  -c bedrockModelId=eu.amazon.nova-micro-v1:0
+  -c enableGatewayTraces=true
+      Prompts you to enable CloudWatch Transaction Search in the console,
+      waits until it is ACTIVE, then deploys Gateway/Runtime TRACES.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --skip-bootstrap) SKIP_BOOTSTRAP=1; shift ;;
+    --) shift; CDK_ARGS+=("$@"); break ;;
+    *) CDK_ARGS+=("$1"); shift ;;
+  esac
+done
+
+check_prereqs
+ensure_venv
+
+if wants_gateway_traces "${CDK_ARGS[@]}"; then
+  ensure_transaction_search
+fi
+
+if [[ "$SKIP_BOOTSTRAP" -eq 0 ]]; then
+  log "bootstrapping CDK"
+  cdk bootstrap
+else
+  log "skipping CDK bootstrap"
+fi
+
+log "deploying AgtcoreStack"
+cdk deploy --require-approval never "${CDK_ARGS[@]}"
+
+print_outputs AgtcoreStack
+
+cat <<EOF
+
+Done (profile=$AWS_PROFILE region=$AWS_REGION).
+
+  ./bin/mcp-gateway --tool echo --message 'via gateway'
+  # Runtime modes: echo (default), gateway, llm — set with -c agentMode=...
+  # Traces: ./bin/up -c enableGatewayTraces=true  (waits for Transaction Search)
+EOF

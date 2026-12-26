@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Local MCP host+server (needs mcp package — Python >= 3.10).
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib.sh
+source "$SCRIPT_DIR/lib.sh"
+
+py="$(find_python)"
+log "python=$py"
+"$py" -m pip install -q -r "$ROOT/mcp/host/requirements.txt" -r "$ROOT/mcp/server/requirements.txt"
+cd "$ROOT/mcp/host"
+exec "$py" host.py --mode local "$@"

@@ -1,0 +1,37 @@
+# CDK
+cdk.out/
+**/cdk.out/
+cdk.context.json
+**/cdk.context.json
+
+# AgentCore CLI generated deploy artifacts (keep agentcore.json)
+agentcore/cdk/cdk.out/
+agentcore/**/deployed-state*.json
+agentcore/.llm-context/
+
+# Python
+.venv/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Strands tutorial (per-agent venvs + outputs)
+src/.venv/
+src/agents/**/.venv/
+src/agents/**/report.md
+src/agents/**/report_defaults.md
+
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+._*
+*.swp
+*~
+
+# Env / secrets
+.env
+.env.*
+!.env.example

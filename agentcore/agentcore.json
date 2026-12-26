@@ -1,0 +1,33 @@
+{
+  "name": "Agtcore",
+  "version": 1,
+  "tags": {
+    "agentcore:project-name": "Agtcore",
+    "agtcore:deploy-owner": "infra-cdk"
+  },
+  "runtimes": [
+    {
+      "name": "PyPoc",
+      "build": "Container",
+      "entrypoint": "app.py",
+      "codeLocation": "agent/",
+      "runtimeVersion": "PYTHON_3_12",
+      "networkMode": "PUBLIC",
+      "protocol": "HTTP",
+      "envVars": [
+        { "name": "AGTCORE_MODE", "value": "echo" },
+        { "name": "BEDROCK_MODEL_ID", "value": "eu.amazon.nova-micro-v1:0" }
+      ],
+      "instrumentation": {
+        "enableOtel": false
+      }
+    }
+  ],
+  "memories": [],
+  "credentials": [],
+  "payments": [],
+  "evaluators": [],
+  "onlineEvalConfigs": [],
+  "agentCoreGateways": [],
+  "policyEngines": []
+}
