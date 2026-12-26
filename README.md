@@ -41,7 +41,12 @@ agtcore/
 **Nested** packages (e.g. `orchestrator/sub_agents/`) run **in-process** inside that
 Runtime’s image — they are not separate Runtimes.
 
+Optional **`agent.yaml`** declares Memory / Code Interpreter / Browser / Gateway wiring.
+Pipeline **Synth** calculates resources from YAML; **Deploy** creates them + IAM.
+See [src/README.md](src/README.md).
+
 Example: `orchestrator` Runtime embeds `sub_agents/researcher` + `summarizer`.
+Example: `04_agentcore_features` ships an `agent.yaml` that provisions Memory + tools.
 
 ```bash
 # local
@@ -50,7 +55,7 @@ cd src/agents/orchestrator && DEMO=1 python agent.py
 # deploy pipeline + app (CodeStar Connection AVAILABLE in eu-west-1)
 ./bin/up --list-connections
 ./bin/up --skip-bootstrap
-git push jd main    # SelfMutate + Deploy → Runtimes from discovered folders
+git push jd main    # SelfMutate + Deploy → Runtimes + agent.yaml features
 
 # emergency: app stack only
 ./bin/up --app-only --skip-bootstrap

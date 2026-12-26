@@ -96,10 +96,13 @@ ensure_venv() {
   py="$(find_python)"
   log "using $py ($("$py" --version 2>&1))"
 
-  # Recreate venv if missing or built with an older interpreter.
+  # Recreate venv if missing, wrong Python, or broken (e.g. interrupted create).
   if [[ -d "$VENV" ]]; then
     if [[ ! -x "$VENV/bin/python" ]] || ! _python_version_ok "$VENV/bin/python"; then
       warn "removing infra/.venv (needs Python >= $PYTHON_MIN)"
+      rm -rf "$VENV"
+    elif ! "$VENV/bin/python" -c 'import pip' 2>/dev/null; then
+      warn "removing broken infra/.venv (pip missing — recreate)"
       rm -rf "$VENV"
     fi
   fi
@@ -110,8 +113,8 @@ ensure_venv() {
   fi
   # shellcheck disable=SC1091
   source "$VENV/bin/activate"
-  pip install -q --upgrade pip
-  pip install -q -r "$INFRA/requirements.txt"
+  python -m pip install -q --upgrade pip
+  python -m pip install -q -r "$INFRA/requirements.txt"
 }
 
 cdk() {

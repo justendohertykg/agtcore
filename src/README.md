@@ -20,8 +20,47 @@ src/agents/orchestrator/           ← 1 Runtime (discovered)
 
 Scratch dirs without `Dockerfile`+`agent.py` (e.g. `strands_hands_on`) are ignored.
 
-Optional top-level `agent.yaml` with `sub_agents:` is only for **cross-Runtime**
-ARN wiring (sibling top-level folders). In-process sub-agents do not need it.
+## `agent.yaml` → AgentCore features (CI/CD)
+
+Optional `agent.yaml` next to `agent.py` declares AgentCore resources. The
+**pipeline** owns calculation and creation:
+
+1. Edit `agent.yaml` (+ agent code)
+2. `git push` to `main`
+3. **Synth** runs `discover_agents()` → builds Memory / Code Interpreter / Browser / IAM / env into the cloud assembly
+4. **Deploy** creates/updates those resources on `AgtcoreStack`
+
+Invalid YAML or unknown keys fail Synth (pipeline red) before Deploy.
+
+```yaml
+# example — boolean shorthand also works (memory: true)
+memory:
+  enabled: true
+  expiration_days: 90          # 3–365
+  strategies: [semantic, user_preference, summarization]  # + episodic
+code_interpreter:
+  enabled: true
+  network: public              # public | sandbox
+browser:
+  enabled: true
+  network: public
+gateway: true                  # wire shared stack Gateway
+sub_agents: []                 # sibling top-level folders → SUBAGENT_*_ARN
+```
+
+| Key | Creates / wires | Runtime env |
+|-----|-----------------|-------------|
+| `memory` | per-agent Memory | `MEMORY_ID` |
+| `code_interpreter` | per-agent CodeInterpreterCustom | `CODE_INTERPRETER_ID` |
+| `browser` | per-agent BrowserCustom | `BROWSER_ID` |
+| `gateway` | shared Gateway URL + invoke IAM | `GATEWAY_URL` |
+| `sub_agents` | sibling Runtime ARN env only | `SUBAGENT_<FOLDER>_ARN` |
+
+In-process nested packages do **not** need `sub_agents` — that key is only for
+cross-Runtime ARN wiring.
+
+Each discovered agent gets its own execution role; feature grants are scoped to
+the resources declared in that agent's YAML.
 
 ## Built-in examples
 
@@ -31,6 +70,7 @@ ARN wiring (sibling top-level folders). In-process sub-agents do not need it.
 | `02_agent_with_tools` | 1 | Lesson 1 — tools + report |
 | `03_agent_with_defaults` | 1 | Lesson 1 — auto context |
 | `orchestrator` | 1 | Contains `sub_agents/researcher` + `summarizer` in-process |
+| `04_agentcore_features` | 1 | `agent.yaml` → Memory + Code Interpreter + Browser + Gateway |
 
 ## Local demo
 
@@ -39,6 +79,13 @@ cd ~/agtcore/src/agents/orchestrator
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 export AWS_PROFILE=rnduser AWS_REGION=eu-west-1
+DEMO=1 python agent.py
+```
+
+Features agent (skips missing feature env vars locally):
+
+```bash
+cd ~/agtcore/src/agents/04_agentcore_features
 DEMO=1 python agent.py
 ```
 
@@ -54,13 +101,14 @@ git push jd main
 ./bin/up --app-only --skip-bootstrap
 ```
 
-Invoke the single orchestrator Runtime (stack output `OrchestratorRuntimeArn`):
+Invoke the features Runtime (stack outputs `A04AgentcoreFeaturesRuntimeArn`,
+`…MemoryId`, `…CodeInterpreterId`, `…BrowserId`):
 
 ```bash
 aws bedrock-agentcore invoke-agent-runtime \
-  --agent-runtime-arn "$ORCHESTRATOR_RUNTIME_ARN" \
+  --agent-runtime-arn "$FEATURES_RUNTIME_ARN" \
   --qualifier DEFAULT \
-  --payload '{"prompt":"What is AgentCore Runtime? Give a short takeaway."}' \
+  --payload '{"prompt":"Compute the 10th Fibonacci number with code_interpreter, then add 10 and 32 via gateway_add."}' \
   --region eu-west-1 out.json
 ```
 
